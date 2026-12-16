@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "模型顾问",
+    "description": "让主模型按需请教另一模型，或请它复核草稿。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

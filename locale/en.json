@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Model advisor",
+    "description": "Ask a second model a focused question or have it review a draft.",
+    "detail": "docs/DETAIL.md"
+  }
+}
