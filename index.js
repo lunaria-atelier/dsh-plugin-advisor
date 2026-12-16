@@ -63,6 +63,11 @@ function definition(mode, execute) {
 }
 
 export function apply(ctx, config) {
+  // The Web client supplies the editor. Keep Config available for profile reads and writes.
+  ctx.inject(['settings'], child => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
+  })
+
   const current = () => Object.fromEntries(Object.keys(fields).map(key => {
     const value = config[key].get()
     return [key, typeof value === 'string' ? value.trim() : value]

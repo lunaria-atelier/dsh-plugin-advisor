@@ -20,9 +20,10 @@ const review = { question: '有事实错误吗？', draft: '草稿内容' }
 const check = code => error => error.code === 'ADVISOR_' + code
 const body = request => JSON.parse(request.messages[0].content[0].text)
 
-function install(overrides = {}, stream = () => reply('独立建议')) {
+function install(overrides = {}, stream = () => reply('独立建议'), withSettings = true) {
   const requests = [], tools = new Map(), events = {}, writes = []
-  let form = { ...route, ...overrides }, slash, teardown
+  const disposers = [], policies = new Map()
+  let form = { ...route, ...overrides }, slash
   const config = Config(form)
   const update = patch => {
     form = { ...form, ...patch }
@@ -39,10 +40,19 @@ function install(overrides = {}, stream = () => reply('独立建议')) {
     tools: { register(tool) { assert(!tools.has(tool.name)); tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
     commands: { register(cmd) { slash = cmd.handler } },
     agents: { turnBoundaryOf: s => ({ openTurnStartSeq: s.turn }) },
-    inject: (_names, fn) => fn(ctx),
-    get: name => name === 'settings' ? { update: async (ns, patch) => { writes.push({ ns, patch }); update(patch) } } : undefined,
+    settings: withSettings ? {
+      configure(policy, owner) {
+        assert.equal(owner, ctx.fiber)
+        assert.ok(!policies.has(owner))
+        policies.set(owner, policy)
+        return () => policies.delete(owner)
+      },
+      async update(ns, patch) { writes.push({ ns, patch }); update(patch) },
+    } : undefined,
+    inject: (names, fn) => { if (names.every(name => ctx[name])) fn(ctx) },
+    get: name => ctx[name],
     on: (name, fn) => { events[name] = fn },
-    effect: fn => { teardown = fn() },
+    effect: fn => { disposers.push(fn()) },
   }
   apply(ctx, config)
   const use = s => {
@@ -54,8 +64,26 @@ function install(overrides = {}, stream = () => reply('独立建议')) {
       cmd: rawInput => slash({ ...exec, rawInput }),
     }
   }
-  return { ...use(session()), requests, tools, writes, use, update, teardown }
+  const teardown = () => { while (disposers.length) disposers.pop()() }
+  return { ...use(session()), requests, tools, writes, use, update, teardown, policies }
 }
+
+test('only the custom editor is offered and its policy is released on unload', () => {
+  const h = install()
+  assert.deepEqual([...h.policies.values()], [{ auto: false }])
+  h.update({ enabled: false })
+  assert.equal(h.policies.size, 1)
+  h.teardown()
+  assert.equal(h.policies.size, 0)
+})
+
+test('the settings service is optional for preconfigured tools', async () => {
+  const h = install({}, undefined, false)
+  assert.equal(h.policies.size, 0)
+  assert.equal((await h.cmd('off')).kind, 'error')
+  assert.equal((await h.run()).advice, '独立建议')
+  h.teardown()
+})
 
 test('empty configuration is dormant, choosing a catalog item enables both tools, off unregisters them', async () => {
   const h = install({ provider: '', model: '' })
@@ -110,6 +138,16 @@ test('invalid input, credentials and route overrides do not leave the host or sp
   await assert.rejects(h.review(query), check('INVALID_INPUT'))
   assert.equal(h.requests.length, 0)
   await h.run()
+})
+
+test('input diagnostics identify the field and cause without echoing private text', async () => {
+  const h = install({ maxCallsPerTurn: 1 })
+  await assert.rejects(h.review({ ...review, draft: 'password: placeholder' }), e =>
+    check('INVALID_INPUT')(e) && /draft.*疑似凭据/.test(e.message) && !/placeholder|推理标签/.test(e.message))
+  await assert.rejects(h.run({ ...query, context: '<think>private</think>' }), e =>
+    check('INVALID_INPUT')(e) && /context.*推理标签/.test(e.message) && !/private|凭据/.test(e.message))
+  assert.equal(h.requests.length, 0)
+  await h.review()
 })
 
 test('explicit history authorization is isolated by live session, reset on model changes, and never changes the default', async () => {
@@ -179,6 +217,24 @@ test('disabled command writes prevent other callers from changing a shared profi
   for (const line of ['models','scope full','off','use gateway two']) assert.equal((await h.cmd(line)).kind, 'error')
   assert.equal((await h.cmd('status')).kind, 'success')
   assert.equal(h.writes.length, 0)
+})
+
+test('empty, tagged, overlong and token-limited responses give distinct, private diagnostics', async () => {
+  const incomplete = [...reply('private').slice(0, -1), { type: 'finish', reason: { kind: 'max-tokens' } }]
+  for (const [stream, code, hint] of [
+    [reply('  '), 'EMPTY_RESPONSE', /正文/],
+    [[reply('')[0], reply('').at(-1)], 'EMPTY_RESPONSE', /正文/],
+    [reply('<think>private</think>'), 'THOUGHT_TAGS', /推理标签/],
+    [reply('private'.repeat(20)), 'ADVICE_TOO_LONG', /maxAdviceChars.*128/],
+    [incomplete, 'INCOMPLETE', /调高 maxTokens.*降低推理强度/],
+  ]) {
+    const h = install({ maxCallsPerTurn: 1, maxAdviceChars: 128 }, () => stream)
+    await assert.rejects(h.run(), e => check(code)(e) && hint.test(e.message) && !/private|HIDDEN/.test(e.message))
+    await assert.rejects(h.review(), check('BUDGET'))
+    assert.equal(h.requests.length, 1)
+  }
+  const exact = install({ maxAdviceChars: 128 }, () => reply('x'.repeat(128)))
+  assert.equal((await exact.run()).advice.length, 128)
 })
 
 test('malformed, truncated, tool-requesting or reasoning-only streams never yield advice', async () => {

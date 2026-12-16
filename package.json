@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-advisor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "按需请教独立模型或复核草稿，复用 DSH 已配置的提供方。",
   "type": "module",
   "main": "./index.js",

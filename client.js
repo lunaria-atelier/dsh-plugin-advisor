@@ -4,14 +4,78 @@
   factory(require) {
     const { createElement: h, useEffect, useState, useSyncExternalStore } = require('react')
     const id = 'dsh-plugin-advisor'
+    const ns = 'settings.' + id
+    const zh = {
+      title: '模型顾问',
+      loading: '正在读取设置…', unavailable: '当前连接无法读取顾问设置。',
+      enable: '启用模型顾问', enableHint: '允许主模型按需提问或复核草稿。',
+      provider: '提供方', chooseProvider: '选择提供方', providerFirst: '请先选择提供方',
+      model: '顾问模型', chooseModel: '选择模型', modelMissing: '请选择顾问模型',
+      effort: '推理强度', modelDefault: '由模型决定', providerDefault: '跟随提供方',
+      shared: '当前配置下的所有会话共用顾问。', refresh: '刷新列表', refreshing: '读取中…',
+      missingOption: '{value}（目录中未找到）',
+      catalogFailed: '暂时无法读取模型目录。请检查连接后刷新。',
+      noProviders: '未找到提供方，请先在 DSH 模型设置中添加模型。',
+      unavailableOption: '目录中没有当前选项。请检查模型设置，或重新选择。',
+      noModels: '此提供方暂无可用模型。', partial: '部分提供方的目录未能加载。',
+      limits: '调用与用量', reset: '恢复默认值',
+      maxCallsPerTurn: '每轮调用上限', timeoutMs: '单次超时',
+      maxTokens: '顾问输出上限', maxAdviceChars: '返回主模型的上限',
+      maxInputChars: '发送材料上限', recentMessages: '最近消息上限',
+      calls: '次', seconds: '秒', tokens: 'tokens', chars: '字符', messages: '条',
+      integerRange: '{range}，仅限整数', decimalRange: '{range}，最多三位小数',
+      usage: '咨询和复核共用次数，失败或超时也计数。',
+      reasoningHint: '部分模型会把推理计入输出上限。若答复被截断，可调高顾问输出上限或降低推理强度。',
+      commands: '允许聊天命令修改配置', commandsHint: '关闭后只允许 /advisor 查询状态。',
+      history: '默认不附带聊天历史。要授权最近消息，请在会话内发送 ',
+      historyReset: '。更换顾问或关闭命令权限会清除授权。',
+      readOnly: '当前配置只读', saving: '正在保存…',
+      conflict: '配置已在别处更新，请重新载入。', failed: '保存失败，请检查连接和配置权限。',
+      invalid: '请检查数值范围', saved: '已保存，即时生效', dirty: '有未保存的更改',
+      enabled: '顾问已启用', disabled: '顾问已关闭',
+      reload: '重新载入', discard: '放弃修改', save: '保存更改',
+    }
+    const en = {
+      title: 'Model advisor',
+      loading: 'Loading settings…', unavailable: 'Advisor settings are unavailable on this connection.',
+      enable: 'Enable advisor', enableHint: 'Let the main model ask questions or request a draft review.',
+      provider: 'Provider', chooseProvider: 'Choose a provider', providerFirst: 'Choose a provider first',
+      model: 'Advisor model', chooseModel: 'Choose a model', modelMissing: 'Choose an advisor model',
+      effort: 'Reasoning effort', modelDefault: 'Model default', providerDefault: 'Provider default',
+      shared: 'Shared by all sessions in this profile.', refresh: 'Refresh list', refreshing: 'Loading…',
+      missingOption: '{value} (not in catalog)',
+      catalogFailed: 'Could not load models. Check the connection and refresh the list.',
+      noProviders: 'No providers found. Add a model in DSH settings first.',
+      unavailableOption: 'This selection is missing from the catalog. Check your model settings or choose another option.',
+      noModels: 'This provider has no available models.', partial: 'Some providers could not load their models.',
+      limits: 'Usage limits', reset: 'Reset limits',
+      maxCallsPerTurn: 'Calls per turn', timeoutMs: 'Request timeout',
+      maxTokens: 'Advisor output limit', maxAdviceChars: 'Advice sent back',
+      maxInputChars: 'Input limit', recentMessages: 'Recent history',
+      calls: 'calls', seconds: 'sec', tokens: 'tokens', chars: 'chars', messages: 'msgs',
+      integerRange: '{range}, whole numbers only', decimalRange: '{range}, up to 3 decimal places',
+      usage: 'Questions and reviews share the same limit. Failed requests and timeouts count too.',
+      reasoningHint: 'If reasoning tokens cut a reply short, raise the output limit or lower reasoning effort.',
+      commands: 'Allow settings changes in chat', commandsHint: 'When off, /advisor can only show status.',
+      history: 'History is off by default. To allow recent messages here, send ',
+      historyReset: '. Changing advisors or disabling commands clears access.',
+      readOnly: 'Settings are read-only', saving: 'Saving…',
+      conflict: 'Settings changed elsewhere. Reload to continue.', failed: 'Save failed. Check your connection and write access.',
+      invalid: 'Check the value ranges', saved: 'Saved and applied', dirty: 'Unsaved changes',
+      enabled: 'Advisor enabled', disabled: 'Advisor disabled',
+      reload: 'Reload', discard: 'Discard', save: 'Save changes',
+    }
+
+    // Field, unit, minimum, maximum, default, and optional storage units per displayed unit.
     const limits = [
-      ['maxCallsPerTurn', '每轮调用上限', '次', 1, 10, 2],
-      ['timeoutMs', '单次超时', '秒', 1000, 180000, 30000, 1000],
-      ['maxTokens', '顾问输出上限', 'tokens', 64, 16384, 2048],
-      ['maxAdviceChars', '返回主模型的上限', '字符', 128, 16000, 2400],
-      ['maxInputChars', '发送材料上限', '字符', 256, 100000, 12000],
-      ['recentMessages', '最近消息上限', '条', 1, 40, 6],
+      ['maxCallsPerTurn', 'calls', 1, 10, 2],
+      ['timeoutMs', 'seconds', 1000, 180000, 30000, 1000],
+      ['maxTokens', 'tokens', 64, 16384, 2048],
+      ['maxAdviceChars', 'chars', 128, 16000, 2400],
+      ['maxInputChars', 'chars', 256, 100000, 12000],
+      ['recentMessages', 'messages', 1, 40, 6],
     ]
+    const defaults = Object.fromEntries(limits.map(([key, , , , initial]) => [key, initial]))
 
     const styles = `
       .dsha {
@@ -32,7 +96,7 @@
       .dsha .da-card {
         background: var(--dsw-alias-settings-card-fill, transparent);
         border: 1px solid var(--dsw-alias-settings-card-stroke, var(--edge));
-        border-radius: 14px; padding: 13px 16px; margin: 0 0 10px; min-width: 0;
+        border-radius: 14px; padding: 11px 16px; margin: 0 0 9px; min-width: 0;
       }
       .dsha .da-row, .dsha .da-actions { display: flex; align-items: center; gap: 10px; }
       .dsha .da-row { justify-content: space-between; }
@@ -42,7 +106,7 @@
       .dsha .da-help { margin-top: 3px; }
       .dsha .da-note { margin-top: 9px; }
       .dsha .da-error { color: var(--error); }
-      .dsha .da-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px; margin-top: 10px; }
+      .dsha .da-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 14px; margin-top: 9px; }
       .dsha .da-catalog { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: end; }
       .dsha .da-catalog .da-row { align-items: center; min-height: 38px; }
       .dsha label { display: block; min-width: 0; color: var(--ink); font-size: 13px; font-weight: 500; }
@@ -137,6 +201,8 @@
     }
 
     function apply(ctx) {
+      ctx.effect(() => ctx.locale.register(ns, { zh, en }), 'advisor: dictionaries')
+      const t = ctx.locale.bind(ns)
       const form = ctx.configForms.get('advisor')
       const subscribe = listener => form.subscribe(listener)
       const snapshot = () => form.getSnapshot()
@@ -147,7 +213,7 @@
         const [draft, setDraft] = useState(null)
         const [status, setStatus] = useState('')
         if (live.status !== 'ready' || !live.value) {
-          return h('div', { role: 'status' }, live.status === 'loading' ? '正在读取设置…' : '当前连接无法读取顾问设置。')
+          return h('div', { role: 'status' }, live.status === 'loading' ? t('loading') : t('unavailable'))
         }
 
         const base = draft?.base ?? live
@@ -164,7 +230,7 @@
           (changedRoute && (!model || unknownEffort || catalog.loading)))
         const normalized = { ...data }
         const invalid = new Set()
-        for (const [key, , , min, max, , scale = 1] of limits) {
+        for (const [key, , min, max, , scale = 1] of limits) {
           const n = parseNumber(data[key], scale)
           normalized[key] = n
           if (!Number.isInteger(n) || n < min || n > max) invalid.add(key)
@@ -209,10 +275,12 @@
             h('select', { name: key, value, title: value || placeholder, disabled: locked || catalog.loading || (!options.length && !value),
               onChange: event => edit({ [key]: event.target.value, ...clear }) },
             h('option', { value: '', disabled: key !== 'reasoningEffort' }, placeholder),
-            missing && h('option', { value, disabled: true }, value + (catalog.loading ? '' : '（目录中未找到）')),
+            missing && h('option', { value, disabled: true }, catalog.loading ? value : t('missingOption', { value })),
             options.map(option)))
         }
-        function numberField([key, title, unit, min, max, , scale = 1]) {
+        function numberField([key, unitKey, min, max, , scale = 1]) {
+          const title = t(key)
+          const unit = t(unitKey)
           const value = data[key]
           const bad = invalid.has(key)
           const range = min / scale + ' – ' + max / scale + ' ' + unit
@@ -226,47 +294,47 @@
                 onChange: event => edit({ [key]: event.target.value }),
               }),
               h('span', null, unit)),
-            bad && warning(range + (scale === 1 ? '，仅限整数' : '，最多三位小数')))
+            bad && warning(t(scale === 1 ? 'integerRange' : 'decimalRange', { range })))
         }
         function catalogNotice() {
           if (catalog.loading) return null
-          if (catalog.failed) return warning('暂时无法读取模型目录。请检查连接后刷新。')
-          if (!catalog.groups.length) return warning('未找到提供方，请先在 DSH 模型设置中添加模型。')
+          if (catalog.failed) return warning(t('catalogFailed'))
+          if (!catalog.groups.length) return warning(t('noProviders'))
           if ((data.provider && !provider) || (data.model && !model) || unknownEffort) {
-            return warning('目录中没有当前选项。请检查模型设置，或重新选择。')
+            return warning(t('unavailableOption'))
           }
-          if (provider && !provider.models.length) return warning('此提供方暂无可用模型。')
-          if (catalog.partial) return note('部分提供方的目录未能加载。')
+          if (provider && !provider.models.length) return warning(t('noModels'))
+          if (catalog.partial) return note(t('partial'))
           return null
         }
-        const feedback = !live.writable ? '当前配置只读' :
-          saving ? '正在保存…' :
-          conflict ? '配置已在别处更新，请重新载入。' :
-          status === 'error' ? '保存失败，请检查连接和配置权限。' :
-          invalid.size ? '请检查数值范围' :
-          data.enabled && !data.model ? '请选择顾问模型' :
-          status === 'saved' ? '已保存，即时生效' :
-          changes.length ? '有未保存的更改' : data.enabled ? '顾问已启用' : '顾问已关闭'
+        const feedback = !live.writable ? t('readOnly') :
+          saving ? t('saving') :
+          conflict ? t('conflict') :
+          status === 'error' ? t('failed') :
+          invalid.size ? t('invalid') :
+          data.enabled && !data.model ? t('modelMissing') :
+          status === 'saved' ? t('saved') :
+          changes.length ? t('dirty') : data.enabled ? t('enabled') : t('disabled')
 
         const body = h('div', { className: 'da-body' },
           h('section', { className: 'da-card' },
-            toggle('enabled', '启用模型顾问', '允许主模型按需提问或复核草稿。'),
+            toggle('enabled', t('enable'), t('enableHint')),
             h('div', { className: 'da-grid da-catalog' },
-              select('provider', '提供方', '选择提供方', catalog.groups, { model: '', reasoningEffort: '' }),
-              select('model', '顾问模型', provider ? '选择模型' : '请先选择提供方', provider?.models ?? [], { reasoningEffort: '' }),
-              select('reasoningEffort', '推理强度', model && !efforts.length ? '由模型决定' : '跟随提供方', efforts, {}),
+              select('provider', t('provider'), t('chooseProvider'), catalog.groups, { model: '', reasoningEffort: '' }),
+              select('model', t('model'), provider ? t('chooseModel') : t('providerFirst'), provider?.models ?? [], { reasoningEffort: '' }),
+              select('reasoningEffort', t('effort'), model && !efforts.length ? t('modelDefault') : t('providerDefault'), efforts, {}),
               h('div', { className: 'da-row' },
-                h('div', { className: 'da-help' }, '当前配置下的所有会话共用顾问。'),
-                action(catalog.loading ? '读取中…' : '刷新列表', refresh, !!catalog.loading))),
+                h('div', { className: 'da-help' }, t('shared')),
+                action(catalog.loading ? t('refreshing') : t('refresh'), refresh, !!catalog.loading))),
             catalogNotice()),
           h('section', { className: 'da-card' },
-            row('调用与用量', action('恢复默认值', () => edit(Object.fromEntries(limits.map(item => [item[0], item[5]]))), locked)),
+            row(t('limits'), action(t('reset'), () => edit(defaults), locked)),
             h('div', { className: 'da-grid' }, limits.map(numberField)),
-            note('咨询和复核共用次数，失败或超时也计数。')),
+            note(t('usage'), h('br'), t('reasoningHint'))),
           h('section', { className: 'da-card' },
-            toggle('allowCommands', '允许聊天命令修改配置', '关闭后只允许 /advisor 查询状态。'),
-            note('默认不附带聊天历史。要授权最近消息，请在会话内发送 ',
-              h('code', null, '/advisor scope recent'), '。更换顾问或关闭命令权限会清除授权。')))
+            toggle('allowCommands', t('commands'), t('commandsHint')),
+            note(t('history'),
+              h('code', null, '/advisor scope recent'), t('historyReset'))))
 
         return h('div', { className: panel ? 'dsha da-panel' : 'dsha' },
           h('style', null, styles), body,
@@ -274,20 +342,20 @@
             h('span', { role: 'status', className: conflict || status === 'error' || invalid.size ? 'da-error' :
               status === 'saved' ? 'da-ok' : '' }, feedback),
             h('div', { className: 'da-actions' },
-              action(conflict ? '重新载入' : '放弃修改', discard, saving || !draft, 'da-secondary'),
-              action('保存更改', save, !canSave, 'da-primary'))))
+              action(conflict ? t('reload') : t('discard'), discard, saving || !draft, 'da-secondary'),
+              action(t('save'), save, !canSave, 'da-primary'))))
       }
 
-      const nav = { id, order: 18, label: () => '模型顾问' }
+      const nav = { id, order: 18, locale: ns, label: () => t('title') }
       function mount(slot, descriptor, component) {
         ctx.effect(() => ctx.configForms.whileServed(['advisor'], () => ctx.slots.inject(slot, () =>
           ctx.slots.register({ name: slot, ...descriptor }, component))), 'advisor: ' + slot)
       }
-      mount('plugins.bundle.config', { key: id }, Page)
+      mount('plugins.bundle.config', { key: id, locale: ns }, Page)
       mount('settings.section', nav, () => h(Page, { panel: true }))
       mount('settings.section.icon', nav, Icon)
     }
 
-    return { inject: ['slots', 'remote', 'configForms'], apply }
+    return { inject: ['slots', 'locale', 'remote', 'configForms'], apply }
   },
 });

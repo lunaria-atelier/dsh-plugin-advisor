@@ -12,17 +12,19 @@
 dsh plugin --profile web add github:lunaticruna/dsh-plugin-advisor
 ```
 
-手头已有 0.2.0 的安装包时，也可以从本地安装。建议把文件保存在固定位置，因为 profile 会记录包路径。
+手头已有 0.2.1 的安装包时，也可以从本地安装。建议把文件保存在固定位置，因为 profile 会记录包路径。
 
 ```bash
 mkdir -p "$HOME/dsh-plugins"
-cp "$HOME/Downloads/dsh-plugin-advisor-0.2.0.tgz" "$HOME/dsh-plugins/"
-dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.0.tgz"
+cp "$HOME/Downloads/dsh-plugin-advisor-0.2.1.tgz" "$HOME/dsh-plugins/"
+dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.1.tgz"
 ```
 
-**从 0.1.0 升级**时直接在原 profile 安装新版即可，保留原来的 `advisor` 配置。安装或升级后，用原来的方式重启 DSH 一次，刷新 Web 页面。可用 `dsh web --dump-config | grep -F 'dsh-plugin-advisor'` 确认插件已经载入。
+**从 0.1.0 或 0.2.0 升级**时直接在原 profile 安装新版即可，保留原来的 `advisor` 配置。安装或升级后，用原来的方式重启 DSH 一次，刷新 Web 页面。可用 `dsh web --dump-config | grep -F 'dsh-plugin-advisor'` 确认插件已经载入。
 
 ## 在 Web 中设置
+
+设置页面和导航标题跟随 DSH 切换中文或英文。聊天命令、工具提示和运行时报错保留中文。插件使用自己的设置页，关闭了 DSH 的自动表单生成，配置仍由 DSH 管理。
 
 1. 打开侧栏底部的 **更多 → 设置 → 模型顾问**。也可从 **插件 → 模型顾问** 进入同一张表单。
 2. 打开启用开关，选择提供方和顾问模型。推理强度可跟随提供方，或选择该模型支持的档位。切换模型会把推理强度恢复为默认值。若刚添加模型，点 **刷新列表**。
@@ -32,6 +34,8 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.0.tgz"
 「恢复默认值」只重置调用与用量区域，保存后才生效。若另一个窗口或聊天命令已修改配置，页面会保留草稿并阻止覆盖。点击「重新载入」会丢弃草稿并读入最新配置。
 
 ![DSH Web 中的模型顾问设置，示例使用本机模拟模型](https://raw.githubusercontent.com/lunaticruna/dsh-plugin-advisor/main/screenshots/settings.png)
+
+[查看英文设置页](https://github.com/lunaticruna/dsh-plugin-advisor/blob/main/screenshots/settings-en.png)
 
 ## 用聊天命令设置
 
@@ -71,6 +75,11 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.0.tgz"
 - `custom` 限制插件自动附加的内容。主模型仍能主动写入已知的信息。插件会拦截部分常见凭据格式和显式思考标签，无法保证识别所有隐私或混进普通正文的无标签推理。正常工具参数与结果仍可能被 DSH、其他插件、网关或提供方记录。只选择可信路由。
 - 若 IM 桥允许其他人执行 DSH 用户命令，他们也可能改动该 profile 的顾问设置。多人共用时建议用独立 profile，或配置好路由后将 `allowCommands` 设为 `false`，只留状态查询。工具调用本身仍由该 profile 的工具权限管理。
 
+### IM 桥与代码复核
+
+- 在 IM 中使用 `recent` 或 `full` 前，先用一条无敏感内容的测试消息，核对该会话 `session.deriveMessages()` 中的 `role` 和 `source.kind`。两者都为 `user` 的用户文本才会被选入。桥接消息被标成其他来源时，建议继续用 `custom` 概述必要背景。授权不能改变来源过滤规则。
+- 复核代码时请移除凭据字段及其赋值。即使是 `password: placeholder` 这样的示例，也可能触发检查。可以改成一句“密码由运行环境提供”，只提交需要复核的逻辑。若报错指向内部推理标签，移除标签和里面的内容。两种提示都会指出是 `question`、`context` 还是 `draft` 出错，且不会回显被拦截的材料。
+
 ## 接口与预算
 
 | 工具 | 必填 | 可选 |
@@ -81,6 +90,17 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.0.tgz"
 一次调用经 `ctx.llm.stream` 请求一个配置好的顾问，使用 `purpose = advisor`。顾问没有工具、主动发信或写入记忆的权限。没有后台定期审查、自动重试或模型回退。两工具合用每个活跃 Session 每轮的额度，独立子会话单独计数。发送前占用一次，失败或超时也计数，参数校验未通过不计。额度保存在内存中，跨进程账单上限需另行设置。
 
 只接受正常结束的文本，丢弃独立推理、截断输出、工具请求和带常见思考标签的响应。上游异常不会原样返回主模型。超时与取消经 AbortSignal 传给适配器，实际中止取决于适配器支持。原生工具返回可读建议，结构化结果还含范围、历史条数、截断标记和提供方报告的用量字段。
+
+### 如何判断该调哪个上限
+
+| 错误码 | 原因与处理 |
+| --- | --- |
+| `ADVISOR_INCOMPLETE` | 模型达到 `maxTokens`，答复被截断。部分模型把推理 token 计入输出上限，默认 2048。可降低推理强度，或按需把上限调到 4096。 |
+| `ADVISOR_ADVICE_TOO_LONG` | 模型已生成完整正文，但超过 `maxAdviceChars`（默认 2400 个字符）。可要求更简短的建议或调高回传上限。 |
+| `ADVISOR_EMPTY_RESPONSE` | 没有可用的正文。检查模型是否只返回推理内容。 |
+| `ADVISOR_THOUGHT_TAGS` | 正文含推理标签，检查模型或网关如何分离推理与正文。 |
+
+这四种情况都会丢弃本次建议并占用一次调用额度。输入校验失败保留 `ADVISOR_INVALID_INPUT`，不调用顾问。
 
 ## 可选的手工配置
 
@@ -102,7 +122,7 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.0.tgz"
     allowCommands: true
 ```
 
-Web 中超时以秒显示，文件中的 `timeoutMs` 采用毫秒。`reasoningEffort` 为空时采用提供方默认设置。若出现达到输出上限的错误，可先尝试该模型支持的较低推理强度。输入上限按 JSON 材料的 JavaScript 字符串长度计算，不含固定指令。`maxAdviceChars` 单独限制回传正文，超出后会提示本次无可用建议。
+Web 中超时以秒显示，文件中的 `timeoutMs` 采用毫秒。`reasoningEffort` 为空时采用提供方默认设置。输入材料和回传正文均按 JavaScript 字符串长度计数。输入上限包含 JSON 包装，不含固定指令。
 
 ## 停用和卸载
 
@@ -125,12 +145,12 @@ npm ci --ignore-scripts
 npm test
 
 npm pack --ignore-scripts
-export ADVISOR_TEST_BUNDLE="$PWD/dsh-plugin-advisor-0.2.0.tgz"
+export ADVISOR_TEST_BUNDLE="$PWD/dsh-plugin-advisor-0.2.1.tgz"
 ADVISOR_TEST_BROWSER=/path/to/chromium npm test
 ```
 
-- 集成测试需要 `dsh` 在 `PATH` 内。仅指定 `ADVISOR_TEST_BUNDLE` 可测试无界面安装、命令、两种工具和预算。加上 Chromium 可执行文件路径后，还会启动 Web 并在浏览器中检查设置、实际工具请求、重启恢复和并发修改。
+- 集成测试需要 `dsh` 在 `PATH` 内。仅指定 `ADVISOR_TEST_BUNDLE` 可测试无界面安装、命令、两种工具和预算。加上 Chromium 可执行文件路径后，还会启动 Web 并在浏览器中检查中英文切换、设置保存、实际工具请求、重启恢复和并发修改。
 - 测试会创建临时 `DSH_HOME`，通过本机回环地址模拟流式模型，结束后清理。安装依赖可能访问包仓库。测试无需云模型密钥。
-- 0.2.0 在 Linux x64、Node.js 24.24.0、DSH 0.2.2-rc.5 和 0.3.0-rc.2 上验证。真实模型是否主动调用工具、推理参数映射、延迟和计费取决于提供方。
+- 0.2.1 在 Linux x64、Node.js 24.24.0、DSH 0.2.2-rc.5 和 0.3.0-rc.2 上验证。真实模型是否主动调用工具、推理参数映射、延迟和计费取决于提供方。
 
 [DSH 组合包安装文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.zh.md) · [模型调用接口](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm/README.zh.md) · [工具接口](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cookbook/adding-a-tool.md)

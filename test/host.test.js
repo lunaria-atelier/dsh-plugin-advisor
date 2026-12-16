@@ -34,6 +34,10 @@ test('DSH installs the bundle, persists the command choice, executes both tools 
     export const inject = ['agents','commands','settings']
     export function apply(ctx) {
       ctx.on('agent/created', async ({agent}) => {
+        const advisor = ctx.settings.describe().find(item => item.ns === 'advisor')
+        if (advisor?.autoGenerate !== false || advisor.applies !== 'live') {
+          throw new Error('Expected a live advisor namespace with the automatic form disabled')
+        }
         for (const line of ['/advisor models helper', '/advisor use 1', '/advisor scope recent']) {
           const out = await ctx.commands.execute(agent, line, [], new AbortController().signal)
           if (out?.result.kind !== 'success') throw new Error('Command failed: '+line)
