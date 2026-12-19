@@ -55,7 +55,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lunaticruna/dsh-plugin-advisor.git"
+    "url": "git+https://github.com/lunaria-atelier/dsh-plugin-advisor.git"
   },
   "icon": "./icon.svg",
   "exports": {
