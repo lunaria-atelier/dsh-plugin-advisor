@@ -9,7 +9,7 @@
 从 GitHub 安装当前版本可使用以下命令。
 
 ```bash
-dsh plugin --profile web add github:lunaticruna/dsh-plugin-advisor
+dsh plugin --profile web add github:lunaria-atelier/dsh-plugin-advisor
 ```
 
 手头已有 0.2.1 的安装包时，也可以从本地安装。建议把文件保存在固定位置，因为 profile 会记录包路径。
@@ -33,9 +33,9 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.1.tgz"
 
 「恢复默认值」只重置调用与用量区域，保存后才生效。若另一个窗口或聊天命令已修改配置，页面会保留草稿并阻止覆盖。点击「重新载入」会丢弃草稿并读入最新配置。
 
-![DSH Web 中的模型顾问设置，示例使用本机模拟模型](https://raw.githubusercontent.com/lunaticruna/dsh-plugin-advisor/main/screenshots/settings.png)
+![DSH Web 中的模型顾问设置，示例使用本机模拟模型](https://raw.githubusercontent.com/lunaria-atelier/dsh-plugin-advisor/main/screenshots/settings.png)
 
-[查看英文设置页](https://github.com/lunaticruna/dsh-plugin-advisor/blob/main/screenshots/settings-en.png)
+[查看英文设置页](https://github.com/lunaria-atelier/dsh-plugin-advisor/blob/main/screenshots/settings-en.png)
 
 ## 用聊天命令设置
 
