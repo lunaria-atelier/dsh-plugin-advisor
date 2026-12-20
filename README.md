@@ -2,6 +2,8 @@
 
 主模型遇到陌生概念、拿不准的解释或需要复核的草稿时，可以带着具体问题请教另一个模型。顾问只返回建议，最终取舍和表达留给主模型。适用于日常对话、写作和编程。
 
+版本变化请看 [CHANGELOG.md](./CHANGELOG.md)。
+
 ## 安装与升级
 
 需要 Node.js 24.9 或更高版本，以及已配置模型的 DeepSeek Harness（DSH）。在运行 DSH 的账号下操作，沿用常驻服务的 `DSH_HOME` 和 profile。下文以 `web` 为例。先在 DSH 的模型设置中确认目标模型可用。插件沿用 DSH 的提供方和凭据，无需再填 API Key。
@@ -12,15 +14,15 @@
 dsh plugin --profile web add github:lunaria-atelier/dsh-plugin-advisor
 ```
 
-手头已有 0.2.1 的安装包时，也可以从本地安装。建议把文件保存在固定位置，因为 profile 会记录包路径。
+手头已有 0.3.0 的安装包时，也可以从本地安装。建议把文件保存在固定位置，因为 profile 会记录包路径。
 
 ```bash
 mkdir -p "$HOME/dsh-plugins"
-cp "$HOME/Downloads/dsh-plugin-advisor-0.2.1.tgz" "$HOME/dsh-plugins/"
-dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.1.tgz"
+cp "$HOME/Downloads/dsh-plugin-advisor-0.3.0.tgz" "$HOME/dsh-plugins/"
+dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.3.0.tgz"
 ```
 
-**从 0.1.0 或 0.2.0 升级**时直接在原 profile 安装新版即可，保留原来的 `advisor` 配置。安装或升级后，用原来的方式重启 DSH 一次，刷新 Web 页面。可用 `dsh web --dump-config | grep -F 'dsh-plugin-advisor'` 确认插件已经载入。
+**从 0.1.x 或 0.2.x 升级**时直接在原 profile 安装新版即可，保留原来的 `advisor` 配置。安装或升级后，用原来的方式重启 DSH 一次，刷新 Web 页面。可用 `dsh web --dump-config | grep -F 'dsh-plugin-advisor'` 确认插件已经载入。
 
 ## 在 Web 中设置
 
@@ -28,7 +30,7 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.1.tgz"
 
 1. 打开侧栏底部的 **更多 → 设置 → 模型顾问**。也可从 **插件 → 模型顾问** 进入同一张表单。
 2. 打开启用开关，选择提供方和顾问模型。推理强度可跟随提供方，或选择该模型支持的档位。切换模型会把推理强度恢复为默认值。若刚添加模型，点 **刷新列表**。
-3. 按需要调整每轮次数、单次超时、输入输出上限及命令权限，点 **保存更改**。设置对当前 profile 的所有会话即时生效。首次安装尚未选择模型时，顾问工具保持隐藏。
+3. 选择默认咨询模式。轻量模式只开放按需咨询，全量模式同时开放咨询和草稿复核。可以在预设级模式绑定中为每个 Agent 预设选择轻量或全量。点 **保存更改** 后，新会话会按创建时的预设固定模式。首次安装尚未选择模型时，顾问工具保持隐藏。
 4. 发送 `/advisor` 即可核对状态。设置页的「最近消息上限」只控制已授权会话能附加的条数。新会话默认不附带历史。
 
 「恢复默认值」只重置调用与用量区域，保存后才生效。若另一个窗口或聊天命令已修改配置，页面会保留草稿并阻止覆盖。点击「重新载入」会丢弃草稿并读入最新配置。
@@ -36,6 +38,19 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.1.tgz"
 ![DSH Web 中的模型顾问设置，示例使用本机模拟模型](https://raw.githubusercontent.com/lunaria-atelier/dsh-plugin-advisor/main/screenshots/settings.png)
 
 [查看英文设置页](https://github.com/lunaria-atelier/dsh-plugin-advisor/blob/main/screenshots/settings-en.png)
+
+## 咨询模式与预设绑定
+
+插件保留两级顾问流程。主模型先决定是否需要请教，顾问模型再对具体问题给出独立建议。轻量模式只保留 `advisor_consult`，适合私聊陪伴中确认梗、歧义和陌生概念。全量模式同时提供 `advisor_consult` 与 `advisor_review`，适合技术开发和方案复核。
+
+默认模式保持全量，以兼容 0.2.x 的行为。设置里的预设绑定使用稳定的预设 ID。Web 页面可以直接从当前预设目录选择，也支持手工输入，每行一个绑定。
+
+```text
+shiori=light
+coding=full
+```
+
+预设绑定只在新会话建立时读取。已经开始的会话继续使用自己的模式快照，修改设置不会中途改变工具集合。
 
 ## 用聊天命令设置
 
@@ -113,6 +128,8 @@ dsh plugin --profile web add "$HOME/dsh-plugins/dsh-plugin-advisor-0.2.1.tgz"
     provider: "your-dsh-provider-id"
     model: "your-model-id"
     reasoningEffort: ""
+    defaultMode: "full"
+    presetModes: "shiori=light\ncoding=full"
     maxCallsPerTurn: 2
     timeoutMs: 30000
     maxTokens: 2048
@@ -145,7 +162,7 @@ npm ci --ignore-scripts
 npm test
 
 npm pack --ignore-scripts
-export ADVISOR_TEST_BUNDLE="$PWD/dsh-plugin-advisor-0.2.1.tgz"
+export ADVISOR_TEST_BUNDLE="$PWD/dsh-plugin-advisor-0.3.0.tgz"
 ADVISOR_TEST_BROWSER=/path/to/chromium npm test
 ```
 
