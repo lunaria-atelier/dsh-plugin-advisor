@@ -13,7 +13,11 @@ const reply = text => [
   { type: 'usage', usage: { inputTokens: 10, cacheReadTokens: 8, outputTokens: 5, raw: 'private' } },
   { type: 'finish', reason: { kind: 'stop' } },
 ]
-const session = (messages = []) => ({ turn: 0, deriveMessages: () => messages })
+const session = (messages = [], preset) => ({
+  turn: 0,
+  deriveMessages: () => messages,
+  ...(preset ? { header: { agentPreset: preset } } : {}),
+})
 const route = { provider: 'gateway', model: 'model/one' }
 const query = { question: '这个词有几个意思？' }
 const review = { question: '有事实错误吗？', draft: '草稿内容' }
@@ -126,6 +130,27 @@ test('custom requests never derive history or copy agent, session, tools or repl
   await c.review()
   assert.deepEqual(body(h.requests[1]), review)
   assert.notEqual(req.system, h.requests[1].system)
+})
+
+test('light mode keeps on-demand consultation and hides the second review level', async () => {
+  const h = install({ defaultMode: 'light' })
+  const c = h.use(session())
+  assert.equal((await c.run()).advice, '独立建议')
+  await assert.rejects(c.review(), check('MODE'))
+  assert.equal(h.requests.length, 1)
+})
+
+test('preset bindings are resolved for new sessions and existing sessions keep their snapshot', async () => {
+  const h = install({ defaultMode: 'light', presetModes: 'companion=light\ncoding=full' })
+  const companion = h.use(session([], 'companion'))
+  const coding = h.use(session([], 'coding'))
+  await assert.rejects(companion.review(), check('MODE'))
+  assert.equal((await coding.review()).advice, '独立建议')
+
+  h.update({ presetModes: 'companion=full\ncoding=light' })
+  await assert.rejects(companion.review(), check('MODE'))
+  const newCompanion = h.use(session([], 'companion'))
+  assert.equal((await newCompanion.review()).advice, '独立建议')
 })
 
 test('invalid input, credentials and route overrides do not leave the host or spend quota', async () => {
