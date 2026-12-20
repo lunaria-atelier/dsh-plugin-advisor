@@ -3,6 +3,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { common, makePayload } from './lib/payload.js'
 import { ask } from './lib/request.js'
 import { command } from './lib/command.js'
+import { modeFor, toolAllowed } from './lib/mode.js'
 
 export const name = 'dsh-plugin-advisor'
 export const inject = ['tools', 'llm', 'agents']
@@ -12,6 +13,10 @@ const string = () => z.string().default('').volatile()
 const fields = {
   provider: string(), model: string(), reasoningEffort: string(),
   enabled: z.boolean().default(true).volatile(),
+  // `full` preserves the 0.2 behavior. New deployments can choose light and
+  // bind selected presets to full in the Web settings page.
+  defaultMode: string().default('full'),
+  presetModes: string(),
   allowCommands: z.boolean().default(true).volatile(),
   maxCallsPerTurn: integer(2, 1, 10),
   timeoutMs: integer(30000, 1000, 180000),
@@ -73,6 +78,8 @@ export function apply(ctx, config) {
     return [key, typeof value === 'string' ? value.trim() : value]
   }))
   const budgets = new WeakMap()
+  const sessionModes = new WeakMap()
+  const masks = new Map()
   let permissions = new WeakMap()
   let lifetime = new AbortController()
   let routeKey
@@ -85,6 +92,10 @@ export function apply(ctx, config) {
     const session = exec.agent?.session
     const turn = session && ctx.agents.turnBoundaryOf(session).openTurnStartSeq
     if (!Number.isSafeInteger(turn) || turn < 0) throw new HarnessError('仅允许在对话轮次中请教顾问。', 'ADVISOR_NO_TURN')
+    const selectedMode = modeFor(ctx, exec.agent, cfg, sessionModes)
+    if (!toolAllowed(selectedMode, mode)) {
+      throw new HarnessError('当前预设使用轻量模式，只开放按需咨询。', 'ADVISOR_MODE')
+    }
     const previous = budgets.get(session)
     const used = previous?.turn === turn ? previous.used : 0
     if (used >= cfg.maxCallsPerTurn) throw new HarnessError('本轮顾问预算已用完，请自行判断。', 'ADVISOR_BUDGET')
@@ -97,6 +108,7 @@ export function apply(ctx, config) {
   function refresh() {
     const { enabled, provider, model, allowCommands } = current()
     const next = enabled && provider && model ? JSON.stringify([provider, model, allowCommands]) : ''
+    syncMasks()
     if (next === routeKey) return
     routeKey = next
     lifetime.abort()
@@ -105,12 +117,49 @@ export function apply(ctx, config) {
     if (!next) {
       for (const dispose of registrations.splice(0)) dispose()
     } else if (!registrations.length) {
-      for (const mode of Object.keys(tools)) registrations.push(ctx.tools.register(definition(mode, execute)))
+      for (const mode of Object.keys(tools)) {
+        const when = async ({ agent, signal }) => {
+          signal?.throwIfAborted()
+          return toolAllowed(modeFor(ctx, agent, current(), sessionModes), mode)
+        }
+        registrations.push(ctx.tools.register(definition(mode, execute), { when }))
+      }
+    }
+    syncMasks()
+  }
+
+  function releaseMask(agent) {
+    const dispose = masks.get(agent)
+    if (!dispose) return
+    masks.delete(agent)
+    dispose()
+  }
+
+  function syncMask(agent) {
+    if (!agent?.ctx?.tools?.restrict) return
+    releaseMask(agent)
+    if (modeFor(ctx, agent, current(), sessionModes) === 'light') {
+      masks.set(agent, agent.ctx.tools.restrict({ deny: ['advisor_review'] }))
     }
   }
+
+  function syncMasks() {
+    for (const agent of ctx.agents.list?.() ?? []) syncMask(agent)
+  }
+
   refresh()
   ctx.on('loader/volatile-update', refresh)
+  ctx.on?.('agent/created', ({ agent }) => syncMask(agent), { global: true })
+  ctx.on?.('agent-preset/selected', id => {
+    const agent = ctx.agents.get?.(id)
+    if (agent?.session) sessionModes.delete(agent.session)
+    syncMask(agent)
+  }, { global: true })
+  ctx.on?.('agent/disposed', ({ agent }) => releaseMask(agent), { global: true })
   ctx.effect(() => () => lifetime.abort())
+  ctx.effect(() => () => {
+    for (const agent of masks.keys()) releaseMask(agent)
+  })
   ctx.inject(['commands'], child => {
     child.commands.register(command(ctx, current, {
       get: session => permissions.get(session),
