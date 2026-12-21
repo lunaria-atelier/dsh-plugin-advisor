@@ -9,6 +9,12 @@
       title: '模型顾问',
       loading: '正在读取设置…', unavailable: '当前连接无法读取顾问设置。',
       enable: '启用模型顾问', enableHint: '允许主模型按需提问或复核草稿。',
+      mode: '默认咨询模式', light: '轻量', full: '全量',
+      modeHint: '轻量只开放按需咨询。全量同时开放咨询和草稿复核，适合技术开发。',
+      presetBinding: '预设级模式绑定', presetBindingHint: '新会话会按预设套用模式。每行一个 preset_id=light 或 preset_id=full。',
+      presetList: '当前可用预设', presetLoading: '正在读取预设…', presetFailed: '暂时无法读取预设目录，可直接编辑绑定文本。',
+      inherit: '跟随默认模式', bindingHint: '选择“跟随默认模式”会移除该预设的专属绑定。',
+      bindingInvalid: '存在无法识别的绑定行。请使用 preset_id=light 或 preset_id=full。',
       provider: '提供方', chooseProvider: '选择提供方', providerFirst: '请先选择提供方',
       model: '顾问模型', chooseModel: '选择模型', modelMissing: '请选择顾问模型',
       effort: '推理强度', modelDefault: '由模型决定', providerDefault: '跟随提供方',
@@ -39,6 +45,12 @@
       title: 'Model advisor',
       loading: 'Loading settings…', unavailable: 'Advisor settings are unavailable on this connection.',
       enable: 'Enable advisor', enableHint: 'Let the main model ask questions or request a draft review.',
+      mode: 'Default consultation mode', light: 'Light', full: 'Full',
+      modeHint: 'Light exposes on-demand consultation only. Full also exposes draft review for technical work.',
+      presetBinding: 'Preset mode bindings', presetBindingHint: 'New sessions use the mode bound to their preset. One preset_id=light or preset_id=full per line.',
+      presetList: 'Available presets', presetLoading: 'Loading presets…', presetFailed: 'Preset catalog unavailable. You can edit the bindings directly.',
+      inherit: 'Use default mode', bindingHint: 'Selecting “Use default mode” removes the preset-specific binding.',
+      bindingInvalid: 'Some binding lines are invalid. Use preset_id=light or preset_id=full.',
       provider: 'Provider', chooseProvider: 'Choose a provider', providerFirst: 'Choose a provider first',
       model: 'Advisor model', chooseModel: 'Choose a model', modelMissing: 'Choose an advisor model',
       effort: 'Reasoning effort', modelDefault: 'Model default', providerDefault: 'Provider default',
@@ -109,6 +121,8 @@
       .dsha .da-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 14px; margin-top: 9px; }
       .dsha .da-catalog { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: end; }
       .dsha .da-catalog .da-row { align-items: center; min-height: 38px; }
+      .dsha .da-preset-list { display: grid; gap: 7px; margin-top: 9px; }
+      .dsha .da-preset-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 180px); gap: 10px; align-items: center; }
       .dsha label { display: block; min-width: 0; color: var(--ink); font-size: 13px; font-weight: 500; }
       .dsha button, .dsha select, .dsha input { font: inherit; color: var(--ink); margin: 0; }
       .dsha select, .dsha .da-number {
@@ -117,6 +131,11 @@
         margin-top: 5px; padding: 0 10px; font-weight: 400; font-size: 14px;
       }
       .dsha select { text-overflow: ellipsis; cursor: pointer; }
+      .dsha textarea {
+        display: block; width: 100%; min-width: 0; resize: vertical; border-radius: 9px;
+        background: var(--surface); border: 1px solid var(--edge); margin-top: 5px;
+        padding: 8px 10px; font: inherit; color: var(--ink); line-height: 1.45;
+      }
       .dsha .da-number { gap: 4px; }
       .dsha .da-number span { color: var(--muted); font-size: 12px; white-space: nowrap; }
       .dsha input { width: 100%; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; font-variant-numeric: tabular-nums; }
@@ -141,6 +160,7 @@
         .dsha .da-grid { gap: 12px; }
         .dsha .da-catalog { grid-template-columns: 1fr; }
         .dsha select, .dsha .da-number { height: 42px; font-size: 16px; }
+        .dsha .da-preset-row { grid-template-columns: 1fr; gap: 3px; }
         .dsha .da-footer button { min-height: 38px; }
       }
       @container (max-width: 290px) { .dsha .da-grid { grid-template-columns: 1fr; } }
@@ -193,6 +213,58 @@
       return [catalog, refresh]
     }
 
+    function usePresetCatalog(ctx) {
+      const [version, setVersion] = useState(0)
+      const [state, setState] = useState({ loading: true, rows: [] })
+      function refresh() { setVersion(v => v + 1) }
+      useEffect(() => {
+        let active = true
+        const service = ctx.get?.('remote.agentPresets') ?? ctx.remote.agentPresets
+        if (!service?.list) {
+          setState({ loading: false, failed: true, rows: [] })
+          return () => { active = false }
+        }
+        setState(last => ({ ...last, loading: true }))
+        service.list().then(result => {
+          if (!active) return
+          if (!result?.ok) throw new Error('Preset catalog unavailable')
+          setState({ loading: false, rows: (result.value.presets ?? []).filter(row => !row.broken) })
+        }).catch(() => {
+          if (active) setState({ loading: false, failed: true, rows: [] })
+        })
+        return () => { active = false }
+      }, [ctx, version])
+      useEffect(() => {
+        const dispose = ctx.on('connection/reset', refresh)
+        return () => dispose?.()
+      }, [ctx])
+      return [state, refresh]
+    }
+
+    function parsePresetModes(value) {
+      const result = new Map()
+      for (const line of String(value ?? '').split(/[\r\n,;]+/)) {
+        const match = line.trim().match(/^([^=:\s]+)\s*[=:]\s*(light|full)$/i)
+        if (match) result.set(match[1], match[2].toLowerCase())
+      }
+      return result
+    }
+
+    function serializePresetModes(bindings) {
+      return [...bindings.entries()]
+        .filter(([id, mode]) => id && (mode === 'light' || mode === 'full'))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, mode]) => id + '=' + mode)
+        .join('\n')
+    }
+
+    function invalidPresetModes(value) {
+      return String(value ?? '').split(/[\r\n,;]+/).filter(line => {
+        const text = line.trim()
+        return text && !/^([^=:\s]+)\s*[=:]\s*(light|full)$/i.test(text)
+      })
+    }
+
     // Keep raw strings while typing. Convert seconds back to whole milliseconds on save.
     function parseNumber(raw, scale) {
       if (typeof raw === 'number') return raw
@@ -210,6 +282,7 @@
       function Page({ panel = false }) {
         const live = useSyncExternalStore(subscribe, snapshot)
         const [catalog, refresh] = useCatalog(ctx)
+        const [presetCatalog] = usePresetCatalog(ctx)
         const [draft, setDraft] = useState(null)
         const [status, setStatus] = useState('')
         if (live.status !== 'ready' || !live.value) {
@@ -221,6 +294,8 @@
         const conflict = !saving && base.revision !== live.revision
         const locked = saving || !live.writable || conflict
         const data = { ...base.value, ...draft?.edits }
+        const presetBindings = parsePresetModes(data.presetModes)
+        const invalidPresetLines = invalidPresetModes(data.presetModes)
         const provider = catalog.groups.find(group => group.id === data.provider)
         const model = provider?.models.find(item => item.id === data.model)
         const efforts = model?.reasoning?.efforts ?? []
@@ -230,6 +305,8 @@
           (changedRoute && (!model || unknownEffort || catalog.loading)))
         const normalized = { ...data }
         const invalid = new Set()
+        if (data.defaultMode !== 'light' && data.defaultMode !== 'full') invalid.add('defaultMode')
+        if (invalidPresetLines.length) invalid.add('presetModes')
         for (const [key, , min, max, , scale = 1] of limits) {
           const n = parseNumber(data[key], scale)
           normalized[key] = n
@@ -296,6 +373,33 @@
               h('span', null, unit)),
             bad && warning(t(scale === 1 ? 'integerRange' : 'decimalRange', { range })))
         }
+        function modeSelect(name, value, onChange, title) {
+          return h('label', { className: 'da-select', key: name }, title,
+            h('select', { name, value, disabled: locked, onChange },
+              h('option', { value: 'light' }, t('light')),
+              h('option', { value: 'full' }, t('full'))))
+        }
+        function presetBindingRows() {
+          if (presetCatalog.loading) return note(t('presetLoading'))
+          if (presetCatalog.failed || !presetCatalog.rows.length) return note(t('presetFailed'))
+          return h('div', { className: 'da-preset-list' },
+            presetCatalog.rows.map(row => {
+              const value = presetBindings.get(row.id) ?? ''
+              const name = row.name && row.name !== row.id ? row.name + ' · ' + row.id : row.id
+              return h('label', { className: 'da-preset-row', key: row.id },
+                h('span', null, name),
+                h('select', { name: 'preset:' + row.id, value, disabled: locked,
+                  onChange: event => {
+                    const next = new Map(presetBindings)
+                    if (event.target.value) next.set(row.id, event.target.value)
+                    else next.delete(row.id)
+                    edit({ presetModes: serializePresetModes(next) })
+                  } },
+                h('option', { value: '' }, t('inherit')),
+                h('option', { value: 'light' }, t('light')),
+                h('option', { value: 'full' }, t('full'))))
+            }))
+        }
         function catalogNotice() {
           if (catalog.loading) return null
           if (catalog.failed) return warning(t('catalogFailed'))
@@ -327,6 +431,18 @@
                 h('div', { className: 'da-help' }, t('shared')),
                 action(catalog.loading ? t('refreshing') : t('refresh'), refresh, !!catalog.loading))),
             catalogNotice()),
+          h('section', { className: 'da-card' },
+            h('div', { className: 'da-grid' },
+              modeSelect('defaultMode', data.defaultMode || 'full', event => edit({ defaultMode: event.target.value }), t('mode'))),
+            note(t('modeHint')),
+            h('div', { className: 'da-label' }, t('presetBinding')),
+            h('div', { className: 'da-help' }, t('presetBindingHint')),
+            presetBindingRows(),
+            h('label', { className: 'da-select' }, t('presetBinding'),
+              h('textarea', { name: 'presetModes', value: data.presetModes || '', disabled: locked,
+                rows: 3, onChange: event => edit({ presetModes: event.target.value }) })),
+            h('div', { className: 'da-help' }, t('bindingHint')),
+            invalidPresetLines.length && warning(t('bindingInvalid'))),
           h('section', { className: 'da-card' },
             row(t('limits'), action(t('reset'), () => edit(defaults), locked)),
             h('div', { className: 'da-grid' }, limits.map(numberField)),

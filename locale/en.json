@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Model advisor",
-    "description": "Ask a second model a focused question or have it review a draft.",
+    "description": "Ask a second model focused questions with preset-level light or full review.",
     "detail": "docs/DETAIL.md"
   }
 }

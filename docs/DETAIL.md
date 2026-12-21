@@ -1,1 +1,1 @@
-Consultation and review share one advisor. By default the advisor receives only the question, background or draft supplied by the main model.
+The main model decides whether to ask, and the advisor returns an independent suggestion. Light mode exposes consultation only, while full mode also exposes draft review. By default the advisor receives only the question, background or draft supplied by the main model.
