@@ -3,7 +3,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { common, makePayload } from './lib/payload.js'
 import { ask } from './lib/request.js'
 import { command } from './lib/command.js'
-import { modeFor, toolAllowed } from './lib/mode.js'
+import { modeFor, presetOf, toolAllowed } from './lib/mode.js'
 
 export const name = 'dsh-plugin-advisor'
 export const inject = ['tools', 'llm', 'agents']
@@ -108,24 +108,30 @@ export function apply(ctx, config) {
   function refresh() {
     const { enabled, provider, model, allowCommands } = current()
     const next = enabled && provider && model ? JSON.stringify([provider, model, allowCommands]) : ''
-    syncMasks()
-    if (next === routeKey) return
+    if (next === routeKey) {
+      syncMasks()
+      return
+    }
     routeKey = next
     lifetime.abort()
     lifetime = new AbortController()
     permissions = new WeakMap()
     if (!next) {
+      for (const agent of masks.keys()) releaseMask(agent)
       for (const dispose of registrations.splice(0)) dispose()
     } else if (!registrations.length) {
+      const legacy = typeof ctx.tools.resolve === 'function'
       for (const mode of Object.keys(tools)) {
         const when = async ({ agent, signal }) => {
           signal?.throwIfAborted()
           return toolAllowed(modeFor(ctx, agent, current(), sessionModes), mode)
         }
-        registrations.push(ctx.tools.register(definition(mode, execute), { when }))
+        registrations.push(ctx.tools.register(definition(mode, execute), legacy ? { when } : undefined))
       }
+      syncMasks()
+    } else {
+      syncMasks()
     }
-    syncMasks()
   }
 
   function releaseMask(agent) {
@@ -136,8 +142,8 @@ export function apply(ctx, config) {
   }
 
   function syncMask(agent) {
-    if (!agent?.ctx?.tools?.restrict) return
     releaseMask(agent)
+    if (!registrations.length || !agent?.ctx?.tools?.restrict) return
     if (modeFor(ctx, agent, current(), sessionModes) === 'light') {
       masks.set(agent, agent.ctx.tools.restrict({ deny: ['advisor_review'] }))
     }
@@ -164,6 +170,8 @@ export function apply(ctx, config) {
     child.commands.register(command(ctx, current, {
       get: session => permissions.get(session),
       set: (session, limit) => permissions.set(session, limit),
+      mode: agent => modeFor(ctx, agent, current(), sessionModes),
+      preset: agent => presetOf(ctx, agent),
     }))
   })
 }
