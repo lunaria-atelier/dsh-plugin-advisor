@@ -14,6 +14,7 @@
       presetBinding: '预设级模式绑定', presetBindingHint: '新会话会按预设套用模式。每行一个 preset_id=light 或 preset_id=full。',
       presetList: '当前可用预设', presetLoading: '正在读取预设…', presetFailed: '暂时无法读取预设目录，可直接编辑绑定文本。',
       inherit: '跟随默认模式', bindingHint: '选择“跟随默认模式”会移除该预设的专属绑定。',
+      bindingInvalid: '存在无法识别的绑定行。请使用 preset_id=light 或 preset_id=full。',
       provider: '提供方', chooseProvider: '选择提供方', providerFirst: '请先选择提供方',
       model: '顾问模型', chooseModel: '选择模型', modelMissing: '请选择顾问模型',
       effort: '推理强度', modelDefault: '由模型决定', providerDefault: '跟随提供方',
@@ -49,6 +50,7 @@
       presetBinding: 'Preset mode bindings', presetBindingHint: 'New sessions use the mode bound to their preset. One preset_id=light or preset_id=full per line.',
       presetList: 'Available presets', presetLoading: 'Loading presets…', presetFailed: 'Preset catalog unavailable. You can edit the bindings directly.',
       inherit: 'Use default mode', bindingHint: 'Selecting “Use default mode” removes the preset-specific binding.',
+      bindingInvalid: 'Some binding lines are invalid. Use preset_id=light or preset_id=full.',
       provider: 'Provider', chooseProvider: 'Choose a provider', providerFirst: 'Choose a provider first',
       model: 'Advisor model', chooseModel: 'Choose a model', modelMissing: 'Choose an advisor model',
       effort: 'Reasoning effort', modelDefault: 'Model default', providerDefault: 'Provider default',
@@ -217,7 +219,7 @@
       function refresh() { setVersion(v => v + 1) }
       useEffect(() => {
         let active = true
-        const service = ctx.remote.agentPresets
+        const service = ctx.get?.('remote.agentPresets') ?? ctx.remote.agentPresets
         if (!service?.list) {
           setState({ loading: false, failed: true, rows: [] })
           return () => { active = false }
@@ -256,6 +258,13 @@
         .join('\n')
     }
 
+    function invalidPresetModes(value) {
+      return String(value ?? '').split(/[\r\n,;]+/).filter(line => {
+        const text = line.trim()
+        return text && !/^([^=:\s]+)\s*[=:]\s*(light|full)$/i.test(text)
+      })
+    }
+
     // Keep raw strings while typing. Convert seconds back to whole milliseconds on save.
     function parseNumber(raw, scale) {
       if (typeof raw === 'number') return raw
@@ -286,6 +295,7 @@
         const locked = saving || !live.writable || conflict
         const data = { ...base.value, ...draft?.edits }
         const presetBindings = parsePresetModes(data.presetModes)
+        const invalidPresetLines = invalidPresetModes(data.presetModes)
         const provider = catalog.groups.find(group => group.id === data.provider)
         const model = provider?.models.find(item => item.id === data.model)
         const efforts = model?.reasoning?.efforts ?? []
@@ -296,6 +306,7 @@
         const normalized = { ...data }
         const invalid = new Set()
         if (data.defaultMode !== 'light' && data.defaultMode !== 'full') invalid.add('defaultMode')
+        if (invalidPresetLines.length) invalid.add('presetModes')
         for (const [key, , min, max, , scale = 1] of limits) {
           const n = parseNumber(data[key], scale)
           normalized[key] = n
@@ -430,7 +441,8 @@
             h('label', { className: 'da-select' }, t('presetBinding'),
               h('textarea', { name: 'presetModes', value: data.presetModes || '', disabled: locked,
                 rows: 3, onChange: event => edit({ presetModes: event.target.value }) })),
-            h('div', { className: 'da-help' }, t('bindingHint'))),
+            h('div', { className: 'da-help' }, t('bindingHint')),
+            invalidPresetLines.length && warning(t('bindingInvalid'))),
           h('section', { className: 'da-card' },
             row(t('limits'), action(t('reset'), () => edit(defaults), locked)),
             h('div', { className: 'da-grid' }, limits.map(numberField)),
