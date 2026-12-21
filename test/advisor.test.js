@@ -135,6 +135,7 @@ test('custom requests never derive history or copy agent, session, tools or repl
 test('light mode keeps on-demand consultation and hides the second review level', async () => {
   const h = install({ defaultMode: 'light' })
   const c = h.use(session())
+  assert.match((await c.cmd('status')).text, /本会话模式　light/)
   assert.equal((await c.run()).advice, '独立建议')
   await assert.rejects(c.review(), check('MODE'))
   assert.equal(h.requests.length, 1)
